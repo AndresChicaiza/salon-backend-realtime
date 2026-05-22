@@ -40,6 +40,13 @@ io.on('connection', (socket) => {
         console.log(`👤 ${socket.id} se unió a sala: ${roomId}`)
     })
 
+    // Enviar mensaje al chat
+    socket.on('send-message', (data: { roomId: string, message: any }) => {
+        const { roomId, message } = data
+        socket.to(roomId).emit('new-message', message)
+        console.log(`💬 Mensaje enviado en sala ${roomId} por ${message.senderUsername}`)
+    })
+
     // Salir de una sala
     socket.on('leave-room', (roomId: string) => {
         socket.leave(roomId)
