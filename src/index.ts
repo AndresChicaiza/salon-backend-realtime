@@ -29,13 +29,42 @@ app.get('/health', (_req, res) => {
     })
 })
 
+interface Participant {
+    socketId: string
+    uid: string
+    username: string
+    displayName: string
+    avatarUrl: string
+}
+
+// Maps para rastrear usuarios y salas
+const roomParticipants = new Map<string, Map<string, Participant>>() // roomId -> Map(socketId -> Participant)
+const socketToRoom = new Map<string, string>() // socketId -> roomId
+
 // Eventos Socket.io
 io.on('connection', (socket) => {
     console.log(`✅ Cliente conectado: ${socket.id}`)
 
     // Unirse a una sala
-    socket.on('join-room', (roomId: string) => {
+    socket.on('join-room', (data: { roomId: string, user?: Omit<Participant, 'socketId'> }) => {
+        // Compatibilidad hacia atrás (si solo mandan el roomId como string)
+        const roomId = typeof data === 'string' ? data : data.roomId
+        const userData = typeof data === 'object' ? data.user : null
+        
         socket.join(roomId)
+        socketToRoom.set(socket.id, roomId)
+        
+        if (userData) {
+            if (!roomParticipants.has(roomId)) {
+                roomParticipants.set(roomId, new Map())
+            }
+            const roomMap = roomParticipants.get(roomId)!
+            roomMap.set(socket.id, { ...userData, socketId: socket.id })
+            
+            // Enviar la lista de participantes actual a la sala entera (incluyendo el nuevo)
+            io.to(roomId).emit('room-participants', Array.from(roomMap.values()))
+        }
+        
         socket.to(roomId).emit('user-joined', socket.id)
         console.log(`👤 ${socket.id} se unió a sala: ${roomId}`)
     })
@@ -50,14 +79,31 @@ io.on('connection', (socket) => {
     // Salir de una sala
     socket.on('leave-room', (roomId: string) => {
         socket.leave(roomId)
-        socket.to(roomId).emit('user-left', socket.id)
+        handleUserLeave(socket.id, roomId)
         console.log(`👤 ${socket.id} salió de sala: ${roomId}`)
     })
 
     // Desconexión
     socket.on('disconnect', () => {
+        const roomId = socketToRoom.get(socket.id)
+        if (roomId) {
+            handleUserLeave(socket.id, roomId)
+        }
         console.log(`❌ Cliente desconectado: ${socket.id}`)
     })
+
+    function handleUserLeave(socketId: string, roomId: string) {
+        socketToRoom.delete(socketId)
+        const roomMap = roomParticipants.get(roomId)
+        if (roomMap) {
+            roomMap.delete(socketId)
+            io.to(roomId).emit('room-participants', Array.from(roomMap.values()))
+            if (roomMap.size === 0) {
+                roomParticipants.delete(roomId)
+            }
+        }
+        socket.to(roomId).emit('user-left', socketId)
+    }
 })
 
 server.listen(PORT, () => {
