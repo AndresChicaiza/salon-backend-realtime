@@ -76,6 +76,33 @@ io.on('connection', (socket) => {
         console.log(`💬 Mensaje enviado en sala ${roomId} por ${message.senderUsername}`)
     })
 
+    // ─── WebRTC Signaling ───────────────────────────────────────────
+    // Retransmitir oferta WebRTC al destinatario específico
+    socket.on('webrtc-offer', (data: { targetSocketId: string, offer: any }) => {
+        socket.to(data.targetSocketId).emit('webrtc-offer', {
+            fromSocketId: socket.id,
+            offer: data.offer,
+        })
+        console.log(`📡 WebRTC offer de ${socket.id} → ${data.targetSocketId}`)
+    })
+
+    // Retransmitir respuesta WebRTC al destinatario específico
+    socket.on('webrtc-answer', (data: { targetSocketId: string, answer: any }) => {
+        socket.to(data.targetSocketId).emit('webrtc-answer', {
+            fromSocketId: socket.id,
+            answer: data.answer,
+        })
+        console.log(`📡 WebRTC answer de ${socket.id} → ${data.targetSocketId}`)
+    })
+
+    // Retransmitir candidato ICE al destinatario específico
+    socket.on('webrtc-ice-candidate', (data: { targetSocketId: string, candidate: any }) => {
+        socket.to(data.targetSocketId).emit('webrtc-ice-candidate', {
+            fromSocketId: socket.id,
+            candidate: data.candidate,
+        })
+    })
+
     // Salir de una sala
     socket.on('leave-room', (roomId: string) => {
         socket.leave(roomId)
