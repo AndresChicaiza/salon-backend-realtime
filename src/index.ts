@@ -29,12 +29,17 @@ app.get('/health', (_req, res) => {
     })
 })
 
+/**
+ * Representa a un usuario conectado a una sala de videollamada
+ */
 interface Participant {
     socketId: string
     uid: string
     username: string
     displayName: string
     avatarUrl: string
+    isMicOn?: boolean
+    isCamOn?: boolean
 }
 
 // Maps para rastrear usuarios y salas
@@ -59,7 +64,12 @@ io.on('connection', (socket) => {
                 roomParticipants.set(roomId, new Map())
             }
             const roomMap = roomParticipants.get(roomId)!
-            roomMap.set(socket.id, { ...userData, socketId: socket.id })
+            roomMap.set(socket.id, { 
+                ...userData, 
+                socketId: socket.id,
+                isMicOn: true,
+                isCamOn: true
+            })
             
             // Enviar la lista de participantes actual a la sala entera (incluyendo el nuevo)
             io.to(roomId).emit('room-participants', Array.from(roomMap.values()))
@@ -76,7 +86,34 @@ io.on('connection', (socket) => {
         console.log(`💬 Mensaje enviado en sala ${roomId} por ${message.senderUsername}`)
     })
 
-    // ─── WebRTC Signaling ───────────────────────────────────────────
+    // ─── WebRTC Signaling y Estados ─────────────────────────────────
+    
+    /**
+     * Alternar estado de medios (Micrófono o Cámara)
+     * Cuando un usuario silencia su micrófono o apaga su cámara, retransmitimos
+     * la lista de participantes actualizada a toda la sala.
+     */
+    socket.on('toggle-media', (data: { type: 'mic' | 'cam', state: boolean }) => {
+        const roomId = socketToRoom.get(socket.id)
+        if (roomId) {
+            const roomMap = roomParticipants.get(roomId)
+            if (roomMap) {
+                const participant = roomMap.get(socket.id)
+                if (participant) {
+                    if (data.type === 'mic') participant.isMicOn = data.state
+                    if (data.type === 'cam') participant.isCamOn = data.state
+                    roomMap.set(socket.id, participant)
+                    io.to(roomId).emit('room-participants', Array.from(roomMap.values()))
+                }
+            }
+        }
+    })
+
+    /**
+     * WebRTC P2P Signaling
+     * Estos eventos retransmiten los paquetes SDP y candidatos ICE al peer objetivo
+     * para establecer la conexión punto a punto directa sin pasar el media por el servidor.
+     */
     // Retransmitir oferta WebRTC al destinatario específico
     socket.on('webrtc-offer', (data: { targetSocketId: string, offer: any }) => {
         socket.to(data.targetSocketId).emit('webrtc-offer', {
