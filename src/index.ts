@@ -40,6 +40,7 @@ interface Participant {
     avatarUrl: string
     isMicOn?: boolean
     isCamOn?: boolean
+    isScreenSharing?: boolean
 }
 
 // Maps para rastrear usuarios y salas
@@ -68,7 +69,8 @@ io.on('connection', (socket) => {
                 ...userData, 
                 socketId: socket.id,
                 isMicOn: true,
-                isCamOn: true
+                isCamOn: true,
+                isScreenSharing: false
             })
             
             // Enviar la lista de participantes actual a la sala entera (incluyendo el nuevo)
@@ -104,6 +106,27 @@ io.on('connection', (socket) => {
                     if (data.type === 'cam') participant.isCamOn = data.state
                     roomMap.set(socket.id, participant)
                     io.to(roomId).emit('room-participants', Array.from(roomMap.values()))
+                }
+            }
+        }
+    })
+
+    /**
+     * Alternar estado de screen sharing
+     * Retransmite a toda la sala quién está compartiendo pantalla
+     * para cambiar el layout al estilo Google Meet.
+     */
+    socket.on('toggle-screen-share', (data: { state: boolean }) => {
+        const roomId = socketToRoom.get(socket.id)
+        if (roomId) {
+            const roomMap = roomParticipants.get(roomId)
+            if (roomMap) {
+                const participant = roomMap.get(socket.id)
+                if (participant) {
+                    participant.isScreenSharing = data.state
+                    roomMap.set(socket.id, participant)
+                    io.to(roomId).emit('room-participants', Array.from(roomMap.values()))
+                    console.log(`🖥️ ${socket.id} ${data.state ? 'inició' : 'detuvo'} screen sharing en sala ${roomId}`)
                 }
             }
         }
